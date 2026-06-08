@@ -160,8 +160,14 @@ class ImportBatchJob implements ShouldQueue
         $processedInBatch = 0;
         $failedInBatch    = 0;
         $errorsToAppend   = [];
+        $cancelled        = false;
 
         while ($processedInBatch + $failedInBatch < $this->batchSize) {
+            if ($importJob->fresh()?->cancel_requested) {
+                $cancelled = true;
+                break;
+            }
+
             $rowData = fgetcsv($stream);
             if ($rowData === false) {
                 break;
@@ -182,12 +188,13 @@ class ImportBatchJob implements ShouldQueue
             if ($error) {
                 $failedInBatch++;
                 $errorsToAppend[] = [
-                    'row'     => $rowNumber,
-                    'name'    => trim(($rowAssoc['name'] ?? '') . ' ' . ($rowAssoc['last_name'] ?? '')),
-                    'email'   => $rowAssoc['email'] ?? '',
-                    'phone'   => $rowAssoc['phone'] ?? $rowAssoc['phone_number'] ?? '',
-                    'raw'     => implode(',', $rowData),
-                    'message' => $error,
+                    'row'          => $rowNumber,
+                    'name'         => trim(($rowAssoc['name'] ?? '') . ' ' . ($rowAssoc['last_name'] ?? '')),
+                    'email'        => $rowAssoc['email'] ?? '',
+                    'phone'        => $rowAssoc['phone'] ?? $rowAssoc['phone_number'] ?? '',
+                    'raw_headers'  => $header,
+                    'raw_values'   => $rowData,
+                    'message'      => $error,
                 ];
                 continue;
             }
@@ -198,18 +205,28 @@ class ImportBatchJob implements ShouldQueue
             } catch (\Throwable $e) {
                 $failedInBatch++;
                 $errorsToAppend[] = [
-                    'row'     => $rowNumber,
-                    'name'    => trim(($rowAssoc['name'] ?? '') . ' ' . ($rowAssoc['last_name'] ?? '')),
-                    'email'   => $rowAssoc['email'] ?? '',
-                    'phone'   => $rowAssoc['phone'] ?? '',
-                    'raw'     => implode(',', $rowData),
-                    'message' => $e->getMessage(),
+                    'row'          => $rowNumber,
+                    'name'         => trim(($rowAssoc['name'] ?? '') . ' ' . ($rowAssoc['last_name'] ?? '')),
+                    'email'        => $rowAssoc['email'] ?? '',
+                    'phone'        => $rowAssoc['phone'] ?? '',
+                    'raw_headers'  => $header,
+                    'raw_values'   => $rowData,
+                    'message'      => $e->getMessage(),
                 ];
             }
         }
 
         fclose($stream);
         $this->persistBatchResults($importJob, $processedInBatch, $failedInBatch, $errorsToAppend);
+
+        if ($cancelled) {
+            BackgroundImportJob::where('id', $importJob->id)
+                ->where('status', BackgroundImportJob::STATUS_PROCESSING)
+                ->update([
+                    'status'       => BackgroundImportJob::STATUS_CANCELLED,
+                    'completed_at' => now(),
+                ]);
+        }
     }
 
     private function processVCardBatch(BackgroundImportJob $importJob): void
@@ -241,8 +258,14 @@ class ImportBatchJob implements ShouldQueue
         $processedInBatch = 0;
         $failedInBatch    = 0;
         $errorsToAppend   = [];
+        $cancelled        = false;
 
         while ($processedInBatch + $failedInBatch < $this->batchSize) {
+            if ($importJob->fresh()?->cancel_requested) {
+                $cancelled = true;
+                break;
+            }
+
             try {
                 $entry = $reader->getNext();
                 if (! $entry) {
@@ -251,7 +274,11 @@ class ImportBatchJob implements ShouldQueue
             } catch (\Throwable $e) {
                 $rowNumber = $this->offset + $processedInBatch + $failedInBatch + 1;
                 $failedInBatch++;
-                $errorsToAppend[] = ['row' => $rowNumber, 'message' => 'vCard parse error: ' . $e->getMessage(), 'raw' => ''];
+                $errorsToAppend[] = [
+                    'row'     => $rowNumber,
+                    'message' => 'vCard parse error: ' . $e->getMessage(),
+                    'raw'     => '',
+                ];
                 continue;
             }
 
@@ -304,6 +331,15 @@ class ImportBatchJob implements ShouldQueue
 
         fclose($stream);
         $this->persistBatchResults($importJob, $processedInBatch, $failedInBatch, $errorsToAppend);
+
+        if ($cancelled) {
+            BackgroundImportJob::where('id', $importJob->id)
+                ->where('status', BackgroundImportJob::STATUS_PROCESSING)
+                ->update([
+                    'status'       => BackgroundImportJob::STATUS_CANCELLED,
+                    'completed_at' => now(),
+                ]);
+        }
     }
 
     private function validateVCardEntry($entry): ?string

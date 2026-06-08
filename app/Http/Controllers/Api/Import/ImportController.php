@@ -162,15 +162,29 @@ class ImportController extends ApiController
 
         // Write CSV into a memory buffer
         $handle = fopen('php://temp', 'r+');
-        fputcsv($handle, ['row', 'name', 'email', 'phone', 'raw_data', 'error']);
+        $hasOriginalHeaders = isset($errors[0]['raw_headers']) && is_array($errors[0]['raw_headers']);
+        if ($hasOriginalHeaders) {
+            fputcsv($handle, array_merge($errors[0]['raw_headers'], ['error']));
+        } else {
+            fputcsv($handle, ['row', 'error', 'raw_data']);
+        }
+
         foreach ($errors as $err) {
+            if ($hasOriginalHeaders) {
+                $row = $err['raw_values'] ?? [];
+                $row = array_slice($row, 0, count($errors[0]['raw_headers']));
+                while (count($row) < count($errors[0]['raw_headers'])) {
+                    $row[] = '';
+                }
+                $row[] = $err['message'] ?? '';
+                fputcsv($handle, $row);
+                continue;
+            }
+
             fputcsv($handle, [
                 $err['row']     ?? '',
-                $err['name']    ?? '',
-                $err['email']   ?? '',
-                $err['phone']   ?? '',
-                $err['raw']     ?? '',
                 $err['message'] ?? '',
+                $this->reconstructRawData($err),
             ]);
         }
         rewind($handle);
@@ -189,5 +203,18 @@ class ImportController extends ApiController
     {
         return BackgroundImportJob::where('account_id', Auth::user()->account_id)
             ->find($id);
+    }
+
+    private function reconstructRawData(array $error): string
+    {
+        if (isset($error['raw']) && is_string($error['raw'])) {
+            return $error['raw'];
+        }
+
+        return implode(',', array_filter([
+            $error['name'] ?? '',
+            $error['email'] ?? '',
+            $error['phone'] ?? '',
+        ], static fn ($value) => $value !== ''));
     }
 }

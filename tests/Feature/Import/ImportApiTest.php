@@ -264,8 +264,18 @@ class ImportApiTest extends TestCase
             'user_id'    => $this->user->id,
             'filename'   => 'contacts.csv',
             'errors'     => json_encode([
-                ['row' => 42, 'name' => 'John Doe', 'email' => 'not-an-email', 'phone' => '', 'raw' => 'John Doe,not-an-email,', 'message' => "Invalid email: 'not-an-email'"],
-                ['row' => 87, 'name' => '',         'email' => '',             'phone' => '', 'raw' => ',Jane,,',              'message' => 'Missing required field: name'],
+                [
+                    'row'         => 42,
+                    'raw_headers' => ['name', 'email', 'phone'],
+                    'raw_values'  => ['John Doe', 'not-an-email', ''],
+                    'message'     => "Invalid email: 'not-an-email'",
+                ],
+                [
+                    'row'         => 87,
+                    'raw_headers' => ['name', 'email', 'phone'],
+                    'raw_values'  => ['Jane', '', ''],
+                    'message'     => 'Missing required field: name',
+                ],
             ]),
         ]);
 
@@ -273,7 +283,7 @@ class ImportApiTest extends TestCase
             ->assertStatus(200);
 
         $content = $response->getContent();
-        $this->assertStringContainsString('row,name,email,phone,raw_data,error', $content);
+        $this->assertStringContainsString('name,email,phone,error', $content);
         $this->assertStringContainsString('Invalid email', $content);
         $this->assertStringContainsString('Missing required field: name', $content);
     }

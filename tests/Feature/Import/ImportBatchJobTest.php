@@ -236,12 +236,10 @@ class ImportBatchJobTest extends TestCase
             'filename'   => 'contacts.csv',
             'errors'     => json_encode([
                 [
-                    'row'     => 42,
-                    'name'    => 'John Doe',
-                    'email'   => 'not-an-email',
-                    'phone'   => '',
-                    'raw'     => '"John Doe",not-an-email,',
-                    'message' => "Invalid email: 'not-an-email'",
+                    'row'         => 42,
+                    'raw_headers' => ['name', 'email', 'phone'],
+                    'raw_values'  => ['John Doe', 'not-an-email', ''],
+                    'message'     => "Invalid email: 'not-an-email'",
                 ],
             ]),
         ]);
@@ -250,7 +248,7 @@ class ImportBatchJobTest extends TestCase
             ->assertStatus(200);
 
         $content = $response->getContent();
-        $this->assertStringContainsString('row,name,email,phone,raw_data,error', $content);
+        $this->assertStringContainsString('name,email,phone,error', $content);
         $this->assertStringContainsString('John Doe', $content);
         $this->assertStringContainsString('not-an-email', $content);
         $this->assertStringContainsString("Invalid email: 'not-an-email'", $content);

@@ -43,6 +43,68 @@ Monica is a great open source personal relationship management system.
 - [Thank you, open source](#thank-you-open-source)
 - [License](#license)
 
+## Assignment Notes
+
+This repository now includes a background import flow for CSV and vCard uploads.
+
+Approach:
+
+- Upload requests only validate, store the file, create a `background_import_jobs` row, and dispatch batch jobs.
+- Batch workers process rows in chunks of 50 to keep memory bounded.
+- Progress is read from the import job record only, so the status endpoint stays fast.
+- Per-row validation failures are recorded and skipped; a single bad row does not abort the whole import.
+- A recovery command exists for stuck jobs and is scheduled in the console kernel.
+
+Assumptions:
+
+- Duplicate detection is based on SHA-256 file content within a short time window.
+- Error CSV export reconstructs the original row data from the stored row snapshot.
+- Database-backed progress tracking is preferred over Redis because the progress API must remain queryable after worker restarts.
+
+Trade-offs:
+
+- Batch jobs are simpler to retry and observe than streaming a single long-lived import.
+- Storing inline errors keeps the common case fast, but it caps the number of retained errors to avoid unbounded JSON growth.
+- Row counting at upload time is still done synchronously for now, which is the main remaining cost on very large files.
+
+Monitoring:
+
+- Imports started, completed, failed, cancelled.
+- Average processing time per row.
+- Batch failure rate.
+- Rows processed per minute.
+
+Stuck-import query:
+
+```sql
+SELECT id, account_id, user_id, filename, status, started_at, updated_at
+FROM background_import_jobs
+WHERE status = 'processing'
+  AND started_at < NOW() - INTERVAL 30 MINUTE;
+```
+
+Alert rule:
+
+- Notify the team when `SUM(failed_rows) / NULLIF(SUM(total_rows), 0) > 0.20` across imports created in the last hour.
+
+Testing:
+
+Run the full suite with:
+
+```bash
+php artisan test
+```
+
+## Architecture Decisions
+
+ADR 1: Use the database for import progress tracking instead of Redis.
+
+Reason: the progress API needs durable state, low operational overhead, and visibility across worker restarts.
+
+ADR 2: Use 50-row batches for import processing.
+
+Reason: 50 keeps each job small enough to avoid memory spikes while still reducing queue overhead and update chatter.
+
 ## Introduction
 
 Monica is an open-source web application to organize and record your interactions with your loved ones. We call it a PRM, or Personal Relationship Management. Think of it as a [CRM](https://en.wikipedia.org/wiki/Customer_relationship_management) (a popular tool used by sales teams in the corporate world) for your friends or family. This is what it currently looks like:
