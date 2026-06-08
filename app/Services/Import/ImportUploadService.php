@@ -64,8 +64,12 @@ class ImportUploadService
             'file_hash'    => $fileHash,
             'file_size'    => $fileSize,
             'total_rows'   => $totalRows,
+            'processed_rows' => 0,
+            'failed_rows'  => 0,
             'batch_size'   => self::BATCH_SIZE,
             'status'       => BackgroundImportJob::STATUS_PENDING,
+            'cancel_requested' => false,
+            'errors'       => [],
         ]);
 
         // FIX: range() throws ValueError when step > (end - start).
