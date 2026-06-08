@@ -312,6 +312,10 @@ Vue.component(
   'DavResources',
   require('./components/settings/DAVResources.vue').default
 );
+Vue.component(
+  'NewImportProgress',
+  require('./components/settings/NewImportProgress.vue').default
+);
 
 require('./testing');
 

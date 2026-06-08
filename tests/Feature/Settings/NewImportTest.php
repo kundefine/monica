@@ -59,4 +59,33 @@ class NewImportTest extends TestCase
         Storage::disk('local')->assertExists($importJob->storage_path);
         Bus::assertDispatched(UploadImportFileJob::class);
     }
+
+    /** @test */
+    public function it_returns_a_no_store_status_payload_for_polling()
+    {
+        $importJob = factory(BackgroundImportJob::class)->create([
+            'account_id'     => $this->user->account_id,
+            'user_id'        => $this->user->id,
+            'status'         => BackgroundImportJob::STATUS_PROCESSING,
+            'total_rows'     => 500,
+            'processed_rows' => 399,
+            'failed_rows'    => 1,
+        ]);
+
+        $response = $this->actingAs($this->user)->get('/settings/new_import/' . $importJob->id . '/status');
+
+        $response->assertStatus(200);
+        $response->assertHeader('Cache-Control', 'max-age=0, must-revalidate, no-cache, no-store, private');
+        $response->assertJson([
+            'data' => [
+                'id'            => $importJob->id,
+                'filename'      => $importJob->filename,
+                'total_rows'    => 500,
+                'processed_rows'=> 399,
+                'failed_rows'   => 1,
+                'status'        => BackgroundImportJob::STATUS_PROCESSING,
+                'progress_pct'  => 80,
+            ],
+        ]);
+    }
 }
