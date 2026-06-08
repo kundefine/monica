@@ -7,8 +7,6 @@ use App\Models\Import\BackgroundImportJob;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
-use Sabre\VObject\Reader;
-use Sabre\VObject\Splitter\VCard as VCardReader;
 
 class ImportUploadService
 {
@@ -82,7 +80,7 @@ class ImportUploadService
         }
 
         $jobs = array_map(
-            fn (int $offset) => new ImportBatchJob($importJob->id, $offset, self::BATCH_SIZE),
+            fn (int $offset) => (new ImportBatchJob($importJob->id, $offset, self::BATCH_SIZE))->onQueue('imports'),
             $offsets
         );
 
@@ -125,20 +123,14 @@ class ImportUploadService
             return 0;
         }
 
-        $reader = new VCardReader(
-            $stream,
-            Reader::OPTION_FORGIVING + Reader::OPTION_IGNORE_INVALID_LINES
-        );
-
         $count = 0;
-        while (true) {
-            try {
-                $entry = $reader->getNext();
-                if (! $entry) {
-                    break;
-                }
-                $count++;
-            } catch (\Throwable) {
+        while (! feof($stream)) {
+            $line = fgets($stream);
+            if ($line === false) {
+                break;
+            }
+
+            if (strtoupper(trim($line)) === 'BEGIN:VCARD') {
                 $count++;
             }
         }

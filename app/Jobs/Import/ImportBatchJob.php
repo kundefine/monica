@@ -257,14 +257,39 @@ class ImportBatchJob implements ShouldQueue
 
             $rowNumber = $this->offset + $processedInBatch + $failedInBatch + 1;
             $name      = isset($entry->FN) ? (string) $entry->FN : '?';
+            $raw       = (string) $entry->serialize();
+
+            $error = $this->validateVCardEntry($entry);
+            if ($error) {
+                $failedInBatch++;
+                $errorsToAppend[] = [
+                    'row'     => $rowNumber,
+                    'name'    => $name,
+                    'message' => $error,
+                    'raw'     => $raw,
+                ];
+                continue;
+            }
 
             try {
-                app(\App\Services\VCard\ImportVCard::class)->execute([
+                $result = app(\App\Services\VCard\ImportVCard::class)->execute([
                     'account_id' => $importJob->account_id,
                     'user_id'    => $importJob->user_id,
                     'entry'      => $entry,
                     'behaviour'  => \App\Services\VCard\ImportVCard::BEHAVIOUR_ADD,
                 ]);
+
+                if (isset($result['error'])) {
+                    $failedInBatch++;
+                    $errorsToAppend[] = [
+                        'row'     => $rowNumber,
+                        'name'    => $result['name'] ?? $name,
+                        'message' => $result['reason'] ?? $result['error'],
+                        'raw'     => $raw,
+                    ];
+                    continue;
+                }
+
                 $processedInBatch++;
             } catch (\Throwable $e) {
                 $failedInBatch++;
@@ -272,13 +297,27 @@ class ImportBatchJob implements ShouldQueue
                     'row'     => $rowNumber,
                     'name'    => $name,
                     'message' => $e->getMessage(),
-                    'raw'     => (string) $entry->serialize(),
+                    'raw'     => $raw,
                 ];
             }
         }
 
         fclose($stream);
         $this->persistBatchResults($importJob, $processedInBatch, $failedInBatch, $errorsToAppend);
+    }
+
+    private function validateVCardEntry($entry): ?string
+    {
+        if (isset($entry->EMAIL)) {
+            foreach ($entry->EMAIL as $email) {
+                $emailValue = trim((string) $email);
+                if ($emailValue !== '' && ! filter_var($emailValue, FILTER_VALIDATE_EMAIL)) {
+                    return "Invalid email: '{$emailValue}'";
+                }
+            }
+        }
+
+        return null;
     }
 
     private function validateCsvRow(array $row): ?string

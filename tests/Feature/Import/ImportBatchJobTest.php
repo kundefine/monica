@@ -139,6 +139,51 @@ class ImportBatchJobTest extends TestCase
         $this->assertNotNull($importJob->fresh()->started_at);
     }
 
+    /** @test */
+    public function it_skips_vcard_entries_with_invalid_email_and_records_errors()
+    {
+        $vcardContent = "BEGIN:VCARD\n"
+            . "VERSION:3.0\n"
+            . "N:Email;Invalid;;;\n"
+            . "FN:Invalid Email\n"
+            . "EMAIL:not-an-email\n"
+            . "TEL:+1555010105\n"
+            . "END:VCARD\n"
+            . "BEGIN:VCARD\n"
+            . "VERSION:3.0\n"
+            . "N:Davis;Charlie;;;\n"
+            . "FN:Charlie Davis\n"
+            . "EMAIL:charlie.davis@example.com\n"
+            . "TEL:+1555010107\n"
+            . "END:VCARD\n";
+
+        Storage::disk('local')->put('imports/test/contacts.vcf', $vcardContent);
+
+        $importJob = factory(BackgroundImportJob::class)->create([
+            'account_id'   => $this->user->account_id,
+            'user_id'      => $this->user->id,
+            'filename'     => 'contacts.vcf',
+            'storage_path' => 'imports/test/contacts.vcf',
+            'total_rows'   => 2,
+            'batch_size'   => 50,
+            'status'       => 'pending',
+        ]);
+
+        (new \App\Jobs\Import\ImportBatchJob($importJob->id, 0, 50))->handle();
+
+        $importJob->refresh();
+        $errors = is_string($importJob->errors)
+            ? json_decode($importJob->errors, true)
+            : $importJob->errors;
+
+        $this->assertEquals('completed', $importJob->status);
+        $this->assertEquals(1, $importJob->processed_rows);
+        $this->assertEquals(1, $importJob->failed_rows);
+        $this->assertCount(1, $errors);
+        $this->assertEquals("Invalid email: 'not-an-email'", $errors[0]['message']);
+        $this->assertDatabaseMissing('contact_fields', ['data' => 'not-an-email']);
+    }
+
     // ── Cancellation ──────────────────────────────────────────────────────────
 
     /** @test */

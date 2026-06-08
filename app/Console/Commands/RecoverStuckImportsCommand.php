@@ -99,7 +99,7 @@ class RecoverStuckImportsCommand extends Command
 
         $offsets = range($resumeOffset, $totalRows - 1, $batchSize);
         $jobs = array_map(
-            fn (int $offset) => new ImportBatchJob($importJob->id, $offset, $batchSize),
+            fn (int $offset) => (new ImportBatchJob($importJob->id, $offset, $batchSize))->onQueue('imports'),
             $offsets
         );
 
