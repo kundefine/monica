@@ -32,6 +32,12 @@
     @endcomponent
 
     @component('components.sidebar', [
+      'route' => 'settings.new_import',
+      'icon' => 'fa fa-refresh',
+      'title' => 'New Import'])
+    @endcomponent
+
+    @component('components.sidebar', [
       'route' => 'settings.users.index',
       'icon' => 'fa fa-user-circle-o',
       'title' => 'settings.sidebar_settings_users'])

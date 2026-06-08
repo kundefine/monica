@@ -2,6 +2,7 @@
 
 namespace App\Services\Import;
 
+use App\Jobs\Import\UploadImportFileJob;
 use App\Jobs\Import\ImportBatchJob;
 use App\Models\Import\BackgroundImportJob;
 use Illuminate\Http\UploadedFile;
@@ -16,6 +17,48 @@ class ImportUploadService
     public function __construct(
         private readonly string $disk = 'local'
     ) {}
+
+    public function create(string $filename, int $accountId, int $userId): BackgroundImportJob
+    {
+        return BackgroundImportJob::create([
+            'account_id'       => $accountId,
+            'user_id'          => $userId,
+            'filename'          => $filename,
+            'storage_path'      => '',
+            'file_hash'         => null,
+            'file_size'         => 0,
+            'total_rows'        => 0,
+            'processed_rows'    => 0,
+            'failed_rows'       => 0,
+            'batch_size'        => self::BATCH_SIZE,
+            'status'            => BackgroundImportJob::STATUS_PENDING,
+            'cancel_requested'  => false,
+            'errors'            => [],
+        ]);
+    }
+
+    public function upload(BackgroundImportJob $importJob, UploadedFile $file): BackgroundImportJob
+    {
+        if ($importJob->status !== BackgroundImportJob::STATUS_PENDING) {
+            throw new \RuntimeException("Cannot upload file for import with status '{$importJob->status}'.");
+        }
+
+        if ($importJob->storage_path !== '') {
+            throw new \RuntimeException('This import already has an uploaded file.');
+        }
+
+        $storagePath = $file->store("imports/{$importJob->account_id}", $this->disk);
+
+        $importJob->update([
+            'storage_path' => $storagePath,
+            'filename'     => $file->getClientOriginalName(),
+            'file_size'    => $file->getSize() ?: 0,
+        ]);
+
+        UploadImportFileJob::dispatch($importJob->id)->onQueue('imports');
+
+        return $importJob->fresh();
+    }
 
     public function execute(UploadedFile $file, int $accountId, int $userId): BackgroundImportJob
     {

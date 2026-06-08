@@ -259,6 +259,15 @@ Route::middleware(['auth', 'verified', 'mfa'])->group(function () {
         Route::get('/settings/import/upload', 'SettingsController@upload')->name('upload');
         Route::post('/settings/import/storeImport', 'SettingsController@storeImport')->name('storeImport');
 
+        Route::get('/settings/new_import', 'SettingsController@newImport')->name('new_import');
+        Route::post('/settings/new_import', 'SettingsController@storeNewImport')->name('new_import.store');
+        Route::get('/settings/new_import/{id}', 'SettingsController@showNewImport')
+            ->where('id', '[0-9]+')
+            ->name('new_import.show');
+        Route::get('/settings/new_import/{id}/status', 'SettingsController@newImportStatus')
+            ->where('id', '[0-9]+')
+            ->name('new_import.status');
+
         Route::name('users.')->group(function () {
             Route::get('/settings/users', 'SettingsController@users')->name('index');
             Route::get('/settings/users/create', 'SettingsController@addUser')->name('create');

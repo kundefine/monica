@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Import\ImportUploadRequest;
+use App\Http\Resources\Import\ImportJobResource;
+use App\Models\Import\BackgroundImportJob;
 use App\Models\User\User;
 use App\Helpers\DateHelper;
 use App\Models\Contact\Tag;
@@ -26,20 +29,17 @@ use App\Http\Requests\InvitationRequest;
 use App\Services\Contact\Tag\DestroyTag;
 use App\Services\Account\Settings\ResetAccount;
 use App\Services\Account\Settings\DestroyAccount;
+use App\Services\Import\ImportUploadService;
 use PragmaRX\Google2FALaravel\Facade as Google2FA;
 use App\Http\Resources\Contact\ContactShort as ContactResource;
 use App\Http\Resources\Settings\WebauthnKey\WebauthnKey as WebauthnKeyResource;
 
 class SettingsController extends Controller
 {
-    /**
-     * Instantiate a new controller instance.
-     *
-     * @return void
-     */
-    public function __construct()
-    {
-        $this->middleware('limitations')->only(['inviteUser', 'storeImport']);
+    public function __construct(
+        private readonly ImportUploadService $importUploadService
+    ) {
+        $this->middleware('limitations')->only(['inviteUser', 'storeImport', 'storeNewImport']);
     }
 
     /**
@@ -213,6 +213,64 @@ class SettingsController extends Controller
         AddContactFromVCard::dispatch($importJob, $request->input('behaviour'));
 
         return redirect()->route('settings.import');
+    }
+
+    /**
+     * Display the new background import page.
+     */
+    public function newImport()
+    {
+        return view('settings.new_import')
+            ->withAccountHasLimitations(AccountHelper::hasLimitations(auth()->user()->account));
+    }
+
+    /**
+     * Upload a CSV or vCard and start the background import.
+     */
+    public function storeNewImport(ImportUploadRequest $request)
+    {
+        try {
+            $importJob = $this->importUploadService->create(
+                filename: $request->file('file')->getClientOriginalName(),
+                accountId: auth()->user()->account_id,
+                userId: auth()->id(),
+            );
+
+            $importJob = $this->importUploadService->upload($importJob, $request->file('file'));
+        } catch (\RuntimeException $e) {
+            return redirect()->route('settings.new_import')
+                ->withErrors(['file' => $e->getMessage()])
+                ->withInput();
+        }
+
+        return redirect()->route('settings.new_import.show', ['id' => $importJob->id]);
+    }
+
+    /**
+     * Show the current background import and its progress.
+     */
+    public function showNewImport(int $id)
+    {
+        $importJob = BackgroundImportJob::where('account_id', auth()->user()->account_id)->findOrFail($id);
+
+        return view('settings.new_import')
+            ->withAccountHasLimitations(AccountHelper::hasLimitations(auth()->user()->account))
+            ->withImportJob($importJob);
+    }
+
+    /**
+     * Return the current import job state for polling.
+     */
+    public function newImportStatus(int $id)
+    {
+        $importJob = BackgroundImportJob::where('account_id', auth()->user()->account_id)->findOrFail($id);
+
+        return response()->json([
+            'data' => (new ImportJobResource($importJob))->withErrors()->toArray(request()),
+        ], 200, [
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+            'Pragma'        => 'no-cache',
+        ]);
     }
 
     /**
