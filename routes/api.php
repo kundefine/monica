@@ -153,5 +153,37 @@ Route::group(['middleware' => ['auth:api']], function () {
          * MISC
          */
         Route::get('/countries', 'Misc\\ApiCountryController@index')->name('countries');
+
+
+
+
+
+        Route::prefix('import')->name('import.')->group(function () {
+            // Upload and start import
+            Route::post('/', 'Import\\ImportController@store')->name('store');
+
+            // List recent imports
+            Route::get('/', 'Import\\ImportController@index')->name('index');
+
+            // Get progress / detailed status
+            Route::get('/{id}', 'Import\\ImportController@show')
+                ->where('id', '[0-9]+')
+                ->name('show');
+
+            // Cancel a running import
+            Route::post('/{id}/cancel', 'Import\\ImportController@cancel')
+                ->where('id', '[0-9]+')
+                ->name('cancel');
+
+            // Paginated per-row errors (JSON)
+            Route::get('/{id}/errors', 'Import\\ImportController@errors')
+                ->where('id', '[0-9]+')
+                ->name('errors');
+
+            // Downloadable error CSV
+            Route::get('/{id}/errors.csv', 'Import\\ImportController@errorsCsv')
+                ->where('id', '[0-9]+')
+                ->name('errors.csv');
+        });
     });
 });
